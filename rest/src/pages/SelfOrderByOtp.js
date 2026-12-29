@@ -58,11 +58,12 @@ function SelfOrderByOtp() {
 
   const { clientCode } = useParams();
   const location = useLocation();
-const { urlRoom, urlService } = useMemo(() => {
+const { urlRoom, urlService, urlTable } = useMemo(() => {
   const params = new URLSearchParams(location.search);
   return {
     urlRoom: (params.get("room") || params.get("room_no") || "").trim(),
     urlService: (params.get("service") || "").trim(),
+    urlTable: (params.get("table") || params.get("table_name") || "").trim(),
   };
 }, [location.search]);
 
@@ -482,26 +483,48 @@ const verifyLockedTable = async (lock) => {
     }
   };
 
-    // After "Order Again", skip the table list and open the locked table directly
+    // After OTP verification (or lock restore), jump straight to the order screen
+  // when a table is locked or passed via URL (?table=...)
   useEffect(() => {
-    if (!autoOpenRef.current) return;
-    if (!lockedTable || !branch || selectedTable || showOtpPopup) return;
+    if (showOtpPopup || !branch || selectedTable) return;
 
-    autoOpenRef.current = false; // only once, so "Back to Tables" still works
-    const target = {
-      id: 1,
-      name: lockedTable.tableName,
-      status: "Occupied",
-      service_type_name: lockedTable.serviceType || "Dine In",
-    };
-    setSelectedTable(target);
-    setSelectedCategory(null);
-    setKotItems([]);
-    setSearchTerm("");
-    setSelectedItem(null);
-    fetchKotDetails(target.name, target.service_type_name);
+    if (autoOpenRef.current && lockedTable) {
+      autoOpenRef.current = false;
+      const target = {
+        id: 1,
+        name: lockedTable.tableName,
+        status: "Occupied",
+        service_type_name: lockedTable.serviceType || urlService || "Dine In",
+      };
+      setSelectedTable(target);
+      setSelectedCategory(null);
+      setKotItems([]);
+      setSearchTerm("");
+      setSelectedItem(null);
+      fetchKotDetails(target.name, target.service_type_name);
+      return;
+    }
+
+    if (urlTable && tables.length > 0) {
+      const matched = tables.find((t) => norm(t.name) === norm(urlTable));
+      const target = matched || {
+        id: 1,
+        name: urlTable,
+        status: "Available",
+        service_type_name: urlService || "Dine In",
+      };
+      if (urlService && !matched) {
+        target.service_type_name = urlService;
+      }
+      setSelectedTable(target);
+      setSelectedCategory(null);
+      setKotItems([]);
+      setSearchTerm("");
+      setSelectedItem(null);
+      fetchKotDetails(target.name, target.service_type_name);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lockedTable, branch, selectedTable, showOtpPopup]);
+  }, [lockedTable, branch, selectedTable, showOtpPopup, urlTable, urlService, tables]); 
 
   const filteredItems = searchTerm
     ? items.filter((item) =>
@@ -792,11 +815,20 @@ const handleSelectTable = (table) => {
       // Show Service = No   → one flat list, no service type grouping
       const serviceEnabled = String(branchInfo?.service_type_show ?? "0") === "1";
 
+      const serviceFilteredTables = urlService
+        ? visibleTables.filter((t) => norm(t.service_type_name) === norm(urlService))
+        : visibleTables;
+
+      const sourceTables =
+        urlService && serviceFilteredTables.length > 0
+          ? serviceFilteredTables
+          : visibleTables;
+
       const tableGroups = !branchInfo
         ? []
         : serviceEnabled
         ? Object.entries(
-            visibleTables.reduce((acc, t) => {
+            sourceTables.reduce((acc, t) => {
               const key = t.service_type_name || "Dine In";
               if (
                 Array.isArray(allowedServiceTypes) &&
@@ -810,7 +842,7 @@ const handleSelectTable = (table) => {
               return acc;
             }, {})
           )
-        : [["Tables", visibleTables]];
+        : [["Tables", sourceTables]];
 
   return (
     <div className="min-h-screen bg-gray-100 text-gray-900 pb-48 md:pb-4 overflow-y-auto">

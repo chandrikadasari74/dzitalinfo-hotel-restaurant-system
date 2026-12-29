@@ -1658,7 +1658,7 @@ useEffect(() => {
           String(selectedService?.name || "").replace(/\s+/g, "").toLowerCase() === "takeaway";
 
         if (isTakeAway) {
-           goToCheckout(selectedTable, false, true);
+           goToCheckout(selectedTable, false, true, selectedTable?.order_ref || "");
         } else {
           resetOrderState();
           await fetchTables();
@@ -1801,7 +1801,7 @@ useEffect(() => {
         setTimeout(
           async () => {
             if (isTakeAway) {
-                goToCheckout(selectedTable, false, true);
+                goToCheckout(selectedTable, false, true, selectedTable?.order_ref || "");
             } else {
               resetOrderState();
               await fetchTables();
@@ -1825,17 +1825,27 @@ useEffect(() => {
      PRE-BILL / CHECKOUT
   ============================================================ */
 
-   const goToCheckout = (table, preBill = false, autoPrintBill = false) => {
+const goToCheckout = (
+    table,
+    preBill = false,
+    autoPrintBill = false,
+    orderRef = ""
+  ) => {
     setTableActionModal({ show: false, table: null });
     setPrintActionModal({ show: false, table: null });
+
+    const resolvedOrderRef = orderRef || table?.order_ref || "";
 
     navigate("/checkout", {
       state: {
         table: {
           table_id: table.table_id || table.id,
           table_name: table.table_name || table.name,
-          service_type_name: table.service_type_name || selectedService?.name || "",
+          service_type_name:
+            table.service_type_name || selectedService?.name || "",
+          order_ref: resolvedOrderRef,
         },
+        order_ref: resolvedOrderRef,
         triggerPreBill: preBill,
         autoPrintBill,
       },
