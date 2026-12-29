@@ -27,9 +27,21 @@ function Checkout() {
 
   // ✅ NEW: service types + helpers
   const [serviceTypes, setServiceTypes] = useState([]);
+  const [appOrders, setAppOrders] = useState([]);
+  const [selectedOrderRef, setSelectedOrderRef] = useState("");
+  const [showAppOrderPicker, setShowAppOrderPicker] = useState(false);
   const norm = (v) => String(v || "").trim().toLowerCase();
+  const isAppOrder = (item) =>
+  String(item?.is_self_order ?? "") === "1" ||
+  norm(item?.table_name) === "app" ||
+  norm(item?.service_type_name).replace(/\s+/g, "") === "selforder" ||
+  norm(item?.service_type_name) === "app";
   const discountKey = (t) =>
-    t ? `${t.table_name || t.name}|${norm(t.service_type_name)}` : "";
+    selectedOrderRef
+      ? `ORDER|${selectedOrderRef}`
+      : t
+        ? `${t.table_name || t.name}|${norm(t.service_type_name)}`
+        : "";
 
   // SMS Option state: default to false (unchecked)
   const [sendSmsOption, setSendSmsOption] = useState(false);
@@ -134,15 +146,14 @@ useEffect(() => {
     if (location.state?.table) {
       if (location.state.triggerPreBill) triggerPreBillRef.current = true;
       const table = location.state.table;
+      const orderRef = location.state.order_ref || table.order_ref || "";
+      setSelectedOrderRef(orderRef);
       setSelectedTable(table);
-      // ✅ CHANGED: pass service type
-      fetchKotDetails(table.table_name, table.service_type_name);
-      if (table.table_id || table.id) {
+      fetchKotDetails(table.table_name, table.service_type_name, orderRef);
+      if (!orderRef && (table.table_id || table.id)) {
         fetchAdditionalCharge(table.table_id || table.id, table.table_name, table.service_type_name);
       }
-      // ✅ CHANGED: pass whole table object
       restoreDiscountFromCache(table);
-      
     }
   }, [location.state]);
 
@@ -225,7 +236,27 @@ useEffect(() => {
       }
     };
     loadTables();
-  }, [branch]);
+}, [branch]);
+
+useEffect(() => {
+  if (!branch) return;
+  fetch(
+    `${API_BASE}?key=dzital_key&pswd=Hibujji@123&transac=get&table=kot_orders&branch=${encodeURIComponent(branch)}`
+  )
+    .then((r) => r.json())
+    .then((d) => {
+      if (!Array.isArray(d)) return;
+      const openApp = d.filter(
+        (o) =>
+          o.order_ref &&
+          isAppOrder(o) &&
+          String(o.kot_status ?? "0") !== "1" &&
+          norm(o.order_status) !== "cancelled"
+      );
+      setAppOrders(openApp);
+    })
+    .catch(console.error);
+}, [branch]);
 
   useEffect(() => {
     fetch(
@@ -269,15 +300,23 @@ useEffect(() => {
   }, [modalVisible]);
 
   // ✅ CHANGED: filters KOT items by service type
-  const fetchKotDetails = async (tableName, serviceTypeName = "") => {
+    const fetchKotDetails = async (tableName, serviceTypeName = "", orderRef = "") => {
     setLoadingKot(true);
     try {
-      const res = await fetch(
-        `${API_BASE}?key=dzital_key&pswd=Hibujji@123&table=get_kot_details_by_table&transac=get_table_kot&table_name_url=${encodeURIComponent(tableName)}&condition=branch&branch=${branch}`,
-      );
-      const data = await res.json();
-      let list = data?.status === "success" ? data.data : [];
-      if (serviceTypeName) {
+      const url = orderRef
+      ? `${API_BASE}?key=dzital_key&pswd=Hibujji@123&transac=get&table=get_kot_by_order_ref&order_ref=${encodeURIComponent(orderRef)}&branch=${encodeURIComponent(branch)}`
+      : `${API_BASE}?key=dzital_key&pswd=Hibujji@123&table=get_kot_details_by_table&transac=get_table_kot&table_name_url=${encodeURIComponent(tableName)}&condition=branch&branch=${branch}`;
+    const res = await fetch(url);
+    const data = await res.json();
+    let list = Array.isArray(data)
+      ? data
+      : data?.status === "success"
+        ? data.data
+        : [];
+    if (orderRef) {
+      list = list.filter((i) => String(i.kot_status ?? "0") === "0");
+    }
+      if (!orderRef && serviceTypeName) {
         const filtered = list.filter(
           (i) => !i.service_type_name || norm(i.service_type_name) === norm(serviceTypeName),
         );
@@ -391,9 +430,48 @@ useEffect(() => {
     }
   };
 
-  // ✅ CHANGED: passes service type + whole table to helpers
-  const handleSelectTable = (table) => {
+  const handleSelectAppOrder = (order) => {
+  if (selectedTable) saveDiscountToCache(selectedTable);
+  const ref = order.order_ref || "";
+  const tableObj = {
+    table_id: order.table_name || "App",
+    table_name: order.table_name || "App",
+    service_type_name: "Self Order",
+    order_ref: ref,
+    room: order.room || "",
+  };
+  setDiscountInput("");
+  setDiscountApproved(false);
+  setDiscountStatus("");
+  setDiscountId(null);
+  setBilling((p) => ({
+    ...p,
+    discount: 0,
+    additionalCharge: 0,
+    name: order.customer_name || "",
+    mobile: order.mobile || "",
+  }));
+  setChargeType("1");
+  setFlatChargeAmount(0);
+  setCashEdited(false);
+  setShowAppOrderPicker(false);
+  setSelectedOrderRef(ref);
+  setSelectedTable(tableObj);
+  fetchKotDetails(tableObj.table_name, tableObj.service_type_name, ref);
+  };
+
+    // ✅ CHANGED: passes service type + whole table to helpers
+    const handleSelectTable = (table) => {
+    const tName = norm(table.table_name || table.name);
+    const svc = norm(table.service_type_name).replace(/\s+/g, "");
+    if (tName === "app" || svc === "selforder") {
+      setShowAppOrderPicker(true);
+      return;
+    }
+
     if (selectedTable) saveDiscountToCache(selectedTable);
+    setShowAppOrderPicker(false);
+    setSelectedOrderRef("");
     setDiscountInput("");
     setDiscountApproved(false);
     setDiscountStatus("");
@@ -557,20 +635,24 @@ useEffect(() => {
     const map = {};
     kotItems.forEach((item) => {
       const name = (item.item_name || "").trim();
-      const price = Number(item[itemPriceField] || 0);
       const qty = Number(item.item_qty || 0);
-
+    const rawFieldPrice = Number(item[itemPriceField] ?? 0);
+    const fallbackPrice =
+      Number(item.item_price ?? item.rate ?? 0) ||
+      (qty > 0 ? Number(item.total_amount || 0) / qty : 0);
+    const price = rawFieldPrice > 0 ? rawFieldPrice : fallbackPrice;
       if (!map[name]) {
-        map[name] = {
-          ...item,
-          item_name: name,
-          item_qty: qty,
-          total_amount: qty * price,
-        };
-      } else {
-        map[name].item_qty += qty;
-        map[name].total_amount += qty * price;
-      }
+      map[name] = {
+        ...item,
+        item_name: name,
+        item_qty: qty,
+        unit_price: price,
+        total_amount: qty * price,
+      };
+    } else {
+      map[name].item_qty += qty;
+      map[name].total_amount += qty * price;
+    }
     });
     return Object.values(map);
   }, [kotItems, itemPriceField]);
@@ -763,6 +845,7 @@ const roomNumber = useMemo(() => {
       customer_id: selectedAccount || "",
       table_id: selectedTable.table_id || selectedTable.id,
       table_name: selectedTable.table_name || selectedTable.name,
+      order_ref: selectedOrderRef || selectedTable.order_ref || "",
       customer_name: billing.name,
       service_type_name: serviceTypeName,
       customer_mobile: billing.mobile,
@@ -821,11 +904,11 @@ const roomNumber = useMemo(() => {
           const discData = await discRes.json();
           if (Array.isArray(discData)) {
             const openRecords = discData.filter(
-              (r) =>
-                r.table_name === selectedTable.table_name &&
-                (r.approval_status === "Pending" ||
-                 r.approval_status === "Approved"),
-            );
+          (r) =>
+            r.table_name === (selectedTable.table_name || selectedTable.name) &&
+            (r.approval_status === "Pending" ||
+             r.approval_status === "Approved"),
+        );
             for (const rec of openRecords) {
               await fetch(
                 `${API_BASE}?key=dzital_key&pswd=Hibujji@123&transac=discount_update`,
@@ -1206,6 +1289,8 @@ const roomNumber = useMemo(() => {
     }
 
     setCashEdited(false);
+    setShowAppOrderPicker(false);
+    setSelectedOrderRef("");
     setSelectedTable(null);
     setKotItems([]);
     setBilling({
@@ -1236,12 +1321,65 @@ const roomNumber = useMemo(() => {
         <div className="max-w-6xl mx-auto bg-white rounded-2xl shadow-xl p-4 md:p-8 border border-gray-200">
           {!selectedTable ? (
             <>
+              {!showAppOrderPicker && (
               <h2 className="text-xl font-bold text-blue-900 mb-4">
                 Select a Table
               </h2>
+            )}
 
-              {/* ✅ CHANGED: tables grouped by service type */}
-              {(showGrouped ? tablesByService : [{ name: null, tables }]).map((group) => (
+             {showAppOrderPicker ? (
+              <div>
+                <div className="flex items-center justify-between mb-4 border-b border-gray-200 pb-2">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-extrabold text-blue-900 uppercase tracking-wide">
+                      App Orders
+                    </h3>
+                    <span className="text-[11px] bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full font-bold">
+                      {appOrders.length} Open
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => setShowAppOrderPicker(false)}
+                    className="bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold shadow-xs"
+                  >
+                    Back to Tables
+                  </button>
+                </div>
+
+                {appOrders.length === 0 ? (
+                  <p className="text-xs text-gray-500 font-medium">
+                    No open App orders found.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                    {appOrders.map((o) => (
+                      <button
+                        key={o.order_ref}
+                        onClick={() => handleSelectAppOrder(o)}
+                        className="bg-blue-50/50 hover:bg-blue-100/70 text-gray-900 p-4 rounded-xl border border-blue-200 shadow-sm transition text-left"
+                      >
+                        <div className="text-sm font-bold text-blue-950">
+                          #{o.order_ref}
+                        </div>
+                        <div className="text-xs text-gray-700 font-semibold mt-0.5">
+                          {o.customer_name || "Customer"} {o.mobile ? `• ${o.mobile}` : ""}
+                        </div>
+                        <div className="flex items-center justify-between mt-1.5 text-xs">
+                          <span className="text-gray-500">
+                            {o.room ? `Room ${o.room}` : "App"}
+                          </span>
+                          <span className="font-bold text-green-700">
+                            ₹{formatMoney(o.total)}
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* ✅ CHANGED: tables grouped by service type */
+              (showGrouped ? tablesByService : [{ name: null, tables }]).map((group) => (
                 <div key={group.name || "all"} className="mb-5">
                   {group.name && (
                     <div className="flex items-center justify-between mb-2 border-b border-gray-200 pb-1.5">
@@ -1273,16 +1411,18 @@ const roomNumber = useMemo(() => {
                     ))}
                   </div>
                 </div>
-              ))}
+              ))
+            )}
             </>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div>
                 <div className="flex justify-between items-center mb-4">
                   <h2 className="text-xl font-bold text-blue-900">
-                    Checkout - {selectedTable.table_name || selectedTable.name}
-                    {selectedTable.service_type_name ? ` (${selectedTable.service_type_name})` : ""}
-                  </h2>
+                  Checkout - {selectedTable.table_name || selectedTable.name}
+                  {selectedTable.service_type_name ? ` (${selectedTable.service_type_name})` : ""}
+                  {selectedOrderRef ? ` • #${selectedOrderRef}` : ""}
+                </h2>
                   <button
                     onClick={resetAll}
                     className="bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg text-sm font-semibold shadow-xs"
@@ -1574,11 +1714,11 @@ const roomNumber = useMemo(() => {
                                 {item.item_qty}
                               </td>
                               <td className="p-3 text-right font-bold text-gray-900">
-                                ₹
-                                {formatMoney(
-                                  item.item_qty * item[itemPriceField],
-                                )}
-                              </td>
+                              ₹
+                              {formatMoney(
+                                item.total_amount ?? item.item_qty * (item.unit_price ?? item[itemPriceField] ?? 0),
+                              )}
+                            </td>
                             </tr>
                           ))}
                         </tbody>

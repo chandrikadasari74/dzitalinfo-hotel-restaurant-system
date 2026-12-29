@@ -782,17 +782,41 @@ function KotsByLogins() {
 
   // 🔵 Filter by Offline / Online / All
   const visibleData = useMemo(() => {
-    return data.filter((k) => {
-      const isOnline =
-        ONLINE_SET.includes(normSvc(k.service_type_name)) || k.is_self_order;
-      if (kotFilter === "online") return isOnline;
-      if (kotFilter === "offline") return !isOnline;
-      return true; // "all"
-    });
-  }, [data, kotFilter]);
+  return data.filter((k) => {
+    const isOnline =
+      ONLINE_SET.includes(normSvc(k.service_type_name)) ||
+      normSvc(k.table_name) === "app" ||
+      k.is_self_order;
+    if (kotFilter === "online") return isOnline;
+    if (kotFilter === "offline") return !isOnline;
+    return true; // "all"
+  });
+}, [data, kotFilter]);
 
-  const tableInstance = useTable({ columns, data: visibleData }, useGlobalFilter, useSortBy);
-  const { getTableProps, getTableBodyProps, headerGroups, prepareRow, rows } = tableInstance;
+const groupedOrders = useMemo(() => {
+  const map = new Map();
+  visibleData.forEach((row) => {
+    const key = row.order_ref || `kot-${row.raw_id}`;
+    if (!map.has(key)) {
+      map.set(key, {
+        order_ref: row.order_ref || key,
+        table_name: row.table_name,
+        room_no: row.room_no,
+        is_self_order: row.is_self_order,
+        customer_name: row.customer_name,
+        mobile: row.mobile,
+        service_type_name: row.service_type_name,
+        initiated: row.initiated,
+        items: [],
+      });
+    }
+    map.get(key).items.push(row);
+  });
+  return Array.from(map.values());
+}, [visibleData]);
+
+const tableInstance = useTable({ columns, data: visibleData }, useGlobalFilter, useSortBy);
+const { getTableProps, getTableBodyProps, headerGroups, prepareRow, rows } = tableInstance;
 
   if (loading) {
     return (
@@ -839,52 +863,76 @@ function KotsByLogins() {
           Last updated at: {lastUpdated || "—"}
         </div>
 
-        <div className="overflow-x-auto bg-white rounded-xl shadow-sm border border-gray-200">
-          <table
-            {...getTableProps()}
-            className="min-w-full border-collapse text-xs text-left"
-          >
-            <thead className="bg-blue-50 text-blue-900 border-b border-gray-200">
-              {headerGroups.map((headerGroup) => (
-                <tr {...headerGroup.getHeaderGroupProps()}>
-                  {headerGroup.headers.map((column) => (
-                    <th
-                      {...column.getHeaderProps(column.getSortByToggleProps())}
-                      className="px-3 py-2.5 border-b border-gray-200 font-bold cursor-pointer select-none"
-                    >
-                      {column.render("Header")}
-                      <span>
-                        {column.isSorted
-                          ? column.isSortedDesc
-                            ? " 🔽"
-                            : " 🔼"
-                          : ""}
-                      </span>
-                    </th>
-                  ))}
-                </tr>
-              ))}
-            </thead>
+        <div className="space-y-4">
+        {groupedOrders.map((order) => {
+          const pendingFirst = order.items.find((i) => i.raw_status === 1);
+          const canAcceptWholeKot =
+            pendingFirst && (Number(loginType) === 5 || Number(loginType) === 3);
 
-            <tbody {...getTableBodyProps()} className="divide-y divide-gray-200">
-              {rows.map((row) => {
-                prepareRow(row);
-                return (
-                  <tr
-                    {...row.getRowProps()}
-                    className="hover:bg-blue-50/50 bg-white transition-colors"
+          return (
+            <div
+              key={order.order_ref}
+              className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-blue-50 border-b border-gray-200 text-xs">
+                <div className="flex flex-wrap items-center gap-3 font-semibold text-blue-950">
+                  <span>Order #{order.order_ref}</span>
+                  <span>Table: {order.table_name || "-"}</span>
+                  {order.room_no && <span>Room: {order.room_no}</span>}
+                  {order.is_self_order && (
+                    <span>
+                      {order.customer_name || "Customer"} {order.mobile ? `(${order.mobile})` : ""}
+                    </span>
+                  )}
+                  {order.initiated && <span className="text-gray-600">Time: {order.initiated}</span>}
+                </div>
+                {canAcceptWholeKot && (
+                  <button
+                    className="px-3 py-1 bg-green-600 hover:bg-green-700 text-white rounded-lg font-semibold"
+                    onClick={() => {
+                      setPendingAcceptKot(pendingFirst);
+                      setAcceptScope("kot");
+                      setPrintNeededModal(true);
+                    }}
                   >
-                    {row.cells.map((cell) => (
-                      <td {...cell.getCellProps()} className="px-3 py-2.5 border-b border-gray-200 text-gray-800">
-                        {cell.render("Cell")}
-                      </td>
-                    ))}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                    Accept Whole KOT ({order.items.filter((i) => i.raw_status === 1).length})
+                  </button>
+                )}
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="min-w-full border-collapse text-xs text-left">
+                  <thead className="bg-gray-50 text-gray-700 border-b border-gray-200">
+                    <tr>
+                      {headerGroups[0]?.headers.map((column) => (
+                        <th key={column.id} className="px-3 py-2 font-bold">
+                          {column.render("Header")}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200">
+                    {order.items.map((item) => {
+                      const row = rows.find((r) => r.original.raw_id === item.raw_id);
+                      if (!row) return null;
+                      prepareRow(row);
+                      return (
+                        <tr key={item.raw_id} className="hover:bg-blue-50/50 bg-white">
+                          {row.cells.map((cell) => (
+                            <td key={cell.column.id} className="px-3 py-2.5 text-gray-800">
+                              {cell.render("Cell")}
+                            </td>
+                          ))}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })}
+      </div>
 
         {/* Status / Cancel Modal */}
         {showModal && selectedKot && (
