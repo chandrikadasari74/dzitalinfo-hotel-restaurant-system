@@ -52,28 +52,32 @@ export function AuthProvider({ children }) {
     const storedClient = localStorage.getItem("clientCode");
 
     if (storedAuth === "true" && storedUser) {
-      setIsAuthenticated(true);
-      setUsername(storedUser);
-      setLoginType(storedType || "");
-      setBranch(storedBranch || "");
-      if (storedClient) setClientCode(storedClient);
-    }
+    const normalizedType = storedType != null ? String(storedType) : "";
+    setIsAuthenticated(true);
+    setUsername(storedUser);
+    setLoginType(normalizedType);
+    setBranch(storedBranch || "");
+    if (storedClient) setClientCode(storedClient);
+  }
     setIsLoading(false);
   }, []);
 
-  const login = (user, type, branchName, verifiedClientCode) => {
-    setIsAuthenticated(true);
-    setUsername(user);
-    setLoginType(type);
-    setBranch(branchName || "");
-    setClientCode(verifiedClientCode);
+const login = (user, type, branchName, verifiedClientCode) => {
+  const normalizedType = type != null ? String(type) : "";
+  const normalizedClient = verifiedClientCode || "";
 
-    localStorage.setItem("isAuthenticated", "true");
-    localStorage.setItem("username", user);
-    localStorage.setItem("loginType", type);
-    localStorage.setItem("branch", branchName || "");
-    localStorage.setItem("clientCode", verifiedClientCode);
-  };
+  setIsAuthenticated(true);
+  setUsername(user);
+  setLoginType(normalizedType);
+  setBranch(branchName || "");
+  setClientCode(normalizedClient);
+
+  localStorage.setItem("isAuthenticated", "true");
+  localStorage.setItem("username", user);
+  localStorage.setItem("loginType", normalizedType);
+  localStorage.setItem("branch", branchName || "");
+  localStorage.setItem("clientCode", normalizedClient);
+};
 
   const logout = () => {
     // Save logout time before the values are cleared
