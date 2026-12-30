@@ -56,6 +56,7 @@ function MenuGroup({ title, children }) {
 
 function Layout({ children }) {
   const { username, logout, loginType, branch, clientCode } = useAuth();
+  const role = String(loginType ?? localStorage.getItem("loginType") ?? "");
   const location = useLocation();
   const dropdownRef = useRef(null);
   const navigate = useNavigate();
