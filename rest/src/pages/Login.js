@@ -153,7 +153,7 @@ function Login() {
         const parsed = JSON.parse(result.data);
         const userRow = parsed[0] || {};
         const userId = userRow.id ?? 0;
-        const userType = userRow.login_type;
+        const userType = userRow.login_type != null ? String(userRow.login_type) : "";
         const userBranch = userRow.branch || "";
 
         // fetch fresh company data to check renewal

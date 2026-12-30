@@ -49,9 +49,13 @@ function Groups() {
         `${API_BASE}?key=dzital_key&pswd=Hibujji@123&transac=get&table=branches&condition=status`,
       );
       const result = await res.json();
-      const formatted = result
-        .filter((b) => b.status === "1")
-        .map((b) => ({ id: b.id, name: b.branch_name || b.name }));
+      const rows = Array.isArray(result) ? result : result?.data || [];
+      const formatted = rows
+        .filter((b) => String(b.status ?? "").trim() === "1")
+        .map((b) => ({
+          id: String(b.id),
+          name: (b.branch_name || b.name || "").trim(),
+        }));
       setBranches(formatted);
     } catch (err) {
       console.error("Error fetching branches:", err);
@@ -84,7 +88,9 @@ function Groups() {
       );
       const result = await response.json();
 
-      const formattedData = result.map((item, index) => {
+      const groupRows = Array.isArray(result) ? result : result?.data || [];
+      const formattedData = groupRows.map((item, index) => {
+        const rawStatus = String(item.status ?? "0").trim();
         const branchIds = (item.branch || "")
           .split(",")
           .map((id) => id.trim())
@@ -102,8 +108,8 @@ function Groups() {
           srno: index + 1,
           name: item.item_name,
           course_name: item.course_name || "",
-          status: item.status === "1" ? "Active" : "Inactive",
-          raw_status: item.status,
+          status: rawStatus === "1" ? "Active" : "Inactive",
+          raw_status: rawStatus,
           branch_name: branchNames,
           branch_ids: branchIds,
           icon: item.icon || "",
@@ -128,13 +134,14 @@ function Groups() {
   };
 
   useEffect(() => {
-    fetchBranches();
     fetchCourses();
+    fetchBranches();
   }, []);
 
   useEffect(() => {
     fetchGroups();
-  }, []);
+  }, [branches]);
+
 
   const toggleSelectOne = (sno) => {
     setSelectedIds((prev) => {

@@ -59,38 +59,39 @@ function Branches() {
       );
       const result = await response.json();
 
-      const formattedData = result.map((item, index) => ({
-        sno: item.id,
-        srno: index + 1,
-        name: item.name,
-        address: item.address,
-        gst_bill: item.gst_bill === "Yes" || item.gst_bill === "1" ? "Yes" : "No",
-        status: item.status === "1" ? "Active" : "Inactive",
-        groups_items_icons: item.groups_items_icons === "1" ? "Show" : "Hide",
-        // ✅ Ensure these fields are explicitly in the row object
-        wifi_print: item.wifi_print === "1" ? "Yes" : "No",
-        printer_ip: item.printer_ip || "",
-        service_type_show: item.service_type_show === "1" ? "Yes" : "No",
-        pre_bill: item.pre_bill === "1" ? "Yes" : "No",
-        bill_with_kot: item.bill_with_kot === "1" ? "Yes" : "No",
-        sound_alert: (item.sound_alert ?? "0") === "1" ? "On" : "Off",
-        show_logo: (item.show_logo_on_bill ?? "0") === "1" ? "On" : "Off",
-        show_qr: (item.show_qr_on_bill ?? "0") === "1" ? "On" : "Off",
-        // ✅ Keep raw values for form defaults
-        raw_groups_items_icons: String(item.groups_items_icons ?? "1"),
-        raw_wifi: item.wifi_print || "0",
-        raw_service: item.service_type_show || "0",
-        raw_status: item.status || "1",
-        raw_pre_bill: item.pre_bill || "0",
-        raw_bill_with_kot: item.bill_with_kot ?? "1",
-        raw_sound_alert: String(item.sound_alert ?? "0"),
-        raw_show_logo: String(item.show_logo_on_bill ?? "0"),
-        raw_show_qr: String(item.show_qr_on_bill ?? "0"),
-	    qr_image: item.qr_image || "",
-		logo_image: item.logo_image || "",
-		show_menu_qr: String(item.menu_qr_enabled ?? "1") === "1" ? "On" : "Off",
-        raw_menu_qr: String(item.menu_qr_enabled ?? "1"),
-      }));
+      const formattedData = result.map((item, index) => {
+        const rawStatus = String(item.status ?? "1").trim();
+        return {
+          sno: item.id,
+          srno: index + 1,
+          name: item.name,
+          address: item.address,
+          gst_bill: item.gst_bill === "Yes" || item.gst_bill === "1" ? "Yes" : "No",
+          status: rawStatus === "1" ? "Active" : "Inactive",
+          groups_items_icons: item.groups_items_icons === "1" ? "Show" : "Hide",
+          wifi_print: item.wifi_print === "1" ? "Yes" : "No",
+          printer_ip: item.printer_ip || "",
+          service_type_show: item.service_type_show === "1" ? "Yes" : "No",
+          pre_bill: item.pre_bill === "1" ? "Yes" : "No",
+          bill_with_kot: item.bill_with_kot === "1" ? "Yes" : "No",
+          sound_alert: (item.sound_alert ?? "0") === "1" ? "On" : "Off",
+          show_logo: (item.show_logo_on_bill ?? "0") === "1" ? "On" : "Off",
+          show_qr: (item.show_qr_on_bill ?? "0") === "1" ? "On" : "Off",
+          raw_groups_items_icons: String(item.groups_items_icons ?? "1"),
+          raw_wifi: item.wifi_print || "0",
+          raw_service: item.service_type_show || "0",
+          raw_status: rawStatus,
+          raw_pre_bill: item.pre_bill || "0",
+          raw_bill_with_kot: item.bill_with_kot ?? "1",
+          raw_sound_alert: String(item.sound_alert ?? "0"),
+          raw_show_logo: String(item.show_logo_on_bill ?? "0"),
+          raw_show_qr: String(item.show_qr_on_bill ?? "0"),
+          qr_image: item.qr_image || "",
+          logo_image: item.logo_image || "",
+          show_menu_qr: String(item.menu_qr_enabled ?? "1") === "1" ? "On" : "Off",
+          raw_menu_qr: String(item.menu_qr_enabled ?? "1"),
+        };
+      });
 
       setData(formattedData);
       setLoading(false);
